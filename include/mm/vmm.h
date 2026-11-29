@@ -7,8 +7,6 @@
 #include "spinlock.h"
 #include "mm/pmm.h"
 
-#define VMM_REGION_FLAGS_SHARED (1 << 1)
-
 typedef struct vmm_region {
     rbnode      node;
     u32         va_start;
@@ -37,9 +35,6 @@ int   vmm_unmap_and_free_pages(vmm_space* space, u32 any_va_in_pages);
 void* vmm_map_pages           (vmm_space* space, u32 pa, u32 page_cnt, u32 page_flags);
 void* vmm_map_pages_at        (vmm_space* space, u32 va, u32 pa, u32 page_cnt, u32 page_flags);
 int   vmm_unmap_pages         (vmm_space* space, u32 any_va_in_pages);
-
-void* vmm_map_pages_shared    (vmm_space* space, u32 pa, u32 page_cnt, u32 page_flags);
-int   vmm_unmap_pages_shared  (vmm_space* space, u32 any_va_in_pages);
 
 int   vmm_va_to_pa            (vmm_space* space, u32 va, u32* out_pa, u32* out_size);
 

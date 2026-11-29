@@ -540,53 +540,6 @@ int vmm_unmap_and_free_pages(vmm_space* space, u32 any_va_in_pages)
     return 0;
 }
 
-void* vmm_map_pages_shared(vmm_space* space, u32 pa, u32 page_cnt, u32 page_flags)
-{
-    u32 va = (u32)vmm_map_pages(space, pa, page_cnt, page_flags);
-    if (!va)
-        return 0;
-
-    u32 eflags = spinlock_lock_irqsave(&space->sp_lock);
-    vmm_region* region = vmm_lookup_region(space, va);
-    if (region)
-        region->region_flags |= VMM_REGION_FLAGS_SHARED;
-    spinlock_unlock_irqrestore(&space->sp_lock, eflags);
-
-    return (void*)va;
-}
-
-int vmm_unmap_pages_shared(vmm_space* space, u32 any_va_in_pages)
-{
-    int ret = 0;
-
-    if (!space || !space->region_tree)
-        return E_INVAL;
-
-    u32 eflags = spinlock_lock_irqsave(&space->sp_lock);
-    vmm_region* region = vmm_lookup_region(space, any_va_in_pages);
-    if (!region || !(region->region_flags & VMM_REGION_FLAGS_SHARED)){
-        spinlock_unlock_irqrestore(&space->sp_lock, eflags);
-        return E_INVAL;
-    }
-
-    ret = vmm_unmap_region(space, region);
-    if (ret) {
-        spinlock_unlock_irqrestore(&space->sp_lock, eflags);
-        return ret;
-    }
-
-    ret = pmm_free_blocks(space->pmm, region->pa_start, region->size);
-    if (ret) {
-        spinlock_unlock_irqrestore(&space->sp_lock, eflags);
-        return ret;
-    }
-
-    ret = vmm_release_region(space, region);
-    spinlock_unlock_irqrestore(&space->sp_lock, eflags);
-
-    return ret;
-}
-
 int vmm_va_to_pa(vmm_space* space, u32 va, u32* out_pa, u32* out_size)
 {
     vmm_region* region = 0;
