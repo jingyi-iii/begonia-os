@@ -54,7 +54,7 @@ void kmain(void)
     int mbi_ret = mboot_init(boot_mbi);
     LOG("multiboot: init(boot_mbi=0x%x) -> %d", boot_mbi, mbi_ret);
 
-    if (!page_map_4mb_range(&krn_pt, 0xF0000000, 0, 0x8000000, PTE_KERNEL_PAGE))
+    if (!vmm_map_kernel_window(&krn_pt))
         page_load_table(&krn_pt);
 
     pmm_space* pmm = 0;
@@ -67,10 +67,17 @@ void kmain(void)
     if (!pt)
         return;
 
-    int ret = vmm_clone_space(pt, &krn_pt, pmm, &krn_vmm);
+    int ret = vmm_create_space(pt, pmm, &krn_vmm);
     if (ret) {
         free(pt);
-        log_err("kmain: vmm_clone_space() failed, return %d\n", ret);
+        log_err("kmain: vmm_create_space() failed, return %d\n", ret);
+        return;
+    }
+
+    ret = vmm_map_kernel_window(pt);
+    if (ret) {
+        free(pt);
+        log_err("kmain: vmm_map_kernel_window() failed, return %d\n", ret);
         return;
     }
 
@@ -89,4 +96,10 @@ void kmain(void)
     //   thread_start() -> thread_switch() -> common thread_entry() ->
     //     1. target is ring3 -> task_switch_to_ring3() -> iret with ctx.entry
     //     2. target is ring0 -> task_switch_asm -> ret with ctx.entry
+}
+
+int vmm_map_kernel_window(page_table* table)
+{
+    return page_map_4mb_range(table, KERNEL_VMA, 0, KERNEL_WINDOW_SIZE,
+                                PTE_KERNEL_PAGE);
 }

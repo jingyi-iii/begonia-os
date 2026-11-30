@@ -24,8 +24,7 @@ typedef struct vmm_space {
 } vmm_space;
 
 int   vmm_create_space        (page_table* table, pmm_space* pmm, vmm_space* out);
-int   vmm_clone_space         (page_table* new_table, page_table* from_table,
-                               pmm_space* pmm, vmm_space* out);
+
 void  vmm_destroy_space       (vmm_space* space);
 void  vmm_switch_to_space     (vmm_space* space);
 
@@ -37,5 +36,6 @@ void* vmm_map_pages_at        (vmm_space* space, u32 va, u32 pa, u32 page_cnt, u
 int   vmm_unmap_pages         (vmm_space* space, u32 any_va_in_pages);
 
 int   vmm_va_to_pa            (vmm_space* space, u32 va, u32* out_pa, u32* out_size);
+int   vmm_map_kernel_window   (page_table* table);
 
 #endif

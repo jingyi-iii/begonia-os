@@ -275,39 +275,6 @@ int vmm_create_space(page_table* table, pmm_space* pmm, vmm_space* out)
     return 0;
 }
 
-int vmm_clone_space(page_table* new_table, page_table* from_table,
-                    pmm_space* pmm, vmm_space* out)
-{
-    int ret = 0;
-    vmm_space space = {0};
-
-    if (!out || !pmm)
-        return E_INVAL;
-    if ((u32)new_table < KERNEL_BASE_VA || (u32)from_table < KERNEL_BASE_VA)
-        return E_INVAL;
-    if (!IS_4KB_ALIGN((u32)new_table) || !IS_4KB_ALIGN((u32)from_table))
-        return E_INVAL;
-
-    space.region_tree = rbtree_create();
-    if (!space.region_tree)
-        return E_NOMEM;
-
-    ret = page_clone_table(new_table, from_table);
-    if (ret) {
-        log_err("%s: page table(%p): clone from page table(%p) failed (err %d)\n",
-                __func__, (void*)new_table, (void*)from_table, ret);
-        rbtree_destroy(space.region_tree);
-        return ret;
-    }
-
-    space.page_tbl = new_table;
-    space.pmm = pmm;
-    spinlock_init(&space.sp_lock);
-    *out = space;
-
-    return 0;
-}
-
 /*
  * The caller must ensure the page table is not the one loaded in CR3: reap a
  * process only after its threads are gone (children empty) and after the
@@ -562,5 +529,10 @@ int vmm_va_to_pa(vmm_space* space, u32 va, u32* out_pa, u32* out_size)
 
     spinlock_unlock_irqrestore(&space->sp_lock, eflags);
 
+    return 0;
+}
+
+__attribute__((weak)) int vmm_map_kernel_window(page_table* table)
+{
     return 0;
 }

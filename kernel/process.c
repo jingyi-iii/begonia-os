@@ -188,7 +188,7 @@ static int thread_switch(thread_state from_state, tcb* to)
 
     spinlock_unlock_irqrestore(&schedule_lock, eflags);
 
-    page_load_table(to->parent->vmm.page_tbl);
+    vmm_switch_to_space(&to->parent->vmm);
     task_switch(g_task_ctx, &to->ctx);
     thread_release_zombies();
     proc_release_zombies();
@@ -658,9 +658,19 @@ i32 proc_create(proc_priv priv, task_entry entry, void* param)
     proc->state = PS_READY;
 
     memset(pt, 0, sizeof(page_table));
-    ret = vmm_clone_space(pt, g_krn_vmm->page_tbl, g_krn_vmm->pmm, &proc->vmm);
+    ret = vmm_create_space(pt, g_krn_vmm->pmm, &proc->vmm);
     if (ret) {
-        log_err("%s: failed to create vmm for process, ret = %d\n", __func__, ret);
+        log_err("%s: failed to create vmm for process, ret = %d\n",
+                __func__, ret);
+        free(pt);
+        free(proc);
+        return ret;
+    }
+
+    ret = vmm_map_kernel_window(pt);
+    if (ret) {
+        log_err("%s: failed to map kernel window for process, ret = %d\n",
+                __func__, ret);
         free(pt);
         free(proc);
         return ret;
@@ -837,10 +847,19 @@ i32 proc_load_from_elf(const char* name)
         memcpy((void*)load_va, start_va, file_size);
         memset((void*)load_va + file_size, 0, align_size - file_size);
 
-        ret = vmm_clone_space(pt, g_krn_vmm->page_tbl, g_krn_vmm->pmm, &proc->vmm);
+        ret = vmm_create_space(pt, g_krn_vmm->pmm, &proc->vmm);
         if (ret) {
             pmm_free_blocks(g_krn_vmm->pmm, load_pa, align_size);
-            log_err("%s: failed to create vmm for process, ret = %d\n", __func__, ret);
+            log_err("%s: failed to create vmm for process, ret = %d\n",
+                    __func__, ret);
+            goto failed;
+        }
+
+        ret = vmm_map_kernel_window(pt);
+        if (ret) {
+            pmm_free_blocks(g_krn_vmm->pmm, load_pa, align_size);
+            log_err("%s: failed to map kernel window for process, ret = %d\n",
+                    __func__, ret);
             goto failed;
         }
 
