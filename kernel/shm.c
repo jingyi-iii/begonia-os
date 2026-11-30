@@ -7,6 +7,7 @@
 typedef struct shm_info {
     i32         src_pid;
     i32         dest_pid;
+    pmm_space*  pmm;
     u32         pa;
     u32         size;
     u32         src_va;
@@ -29,6 +30,8 @@ int shm_share(i32 target_pid, u32 src_va, size_t src_size, u32* out_va)
 
     if (!out_va)
         return E_INVAL;
+
+    *out_va = 0;
 
     if (!src || !target)
         return E_NOTFOUND;
@@ -70,6 +73,7 @@ int shm_share(i32 target_pid, u32 src_va, size_t src_size, u32* out_va)
     info->dest_pid = target->pid;
     info->src_va = src_va;
     info->dest_va = *out_va;
+    info->pmm = src->vmm.pmm;
     info->pa = pa;
     info->size = mapping_size;
 
@@ -82,9 +86,11 @@ int shm_share(i32 target_pid, u32 src_va, size_t src_size, u32* out_va)
 
 int shm_unshare(i32 target_pid, u32 target_va)
 {
-    pcb* src = 0;
     pcb* target = proc_get_by_pid(target_pid);
     int ret = 0;
+    int found = 0;
+    shm_info tmp = {0};
+    shm_info* p_tmp = 0;
 
     if (!target)
         return E_NOTFOUND;
@@ -96,32 +102,40 @@ int shm_unshare(i32 target_pid, u32 target_va)
         if (info->dest_pid != target_pid || info->dest_va != target_va)
             continue;
 
-        src = proc_get_by_pid(info->src_pid);
-        if (!src)
-            continue;
-
-        ret = vmm_unmap_pages(&target->vmm, target_va);
-        if (ret) {
-            spinlock_unlock_irqrestore(&shm_lock, eflags);
-            log_err("%s: failed to unmap the pages\n", __func__);
-            return ret;
-        }
-
-        ret = pmm_free_blocks(src->vmm.pmm, info->pa, info->size);
-        if (ret) {
-            spinlock_unlock_irqrestore(&shm_lock, eflags);
-            log_err("%s: failed to free the pmm blocks\n", __func__);
-            return ret;
-        }
-
+        memcpy(&tmp, info, sizeof(shm_info));
+        found = 1;
+        p_tmp = info;
         list_del(&info->node);
-        free(info);
-        spinlock_unlock_irqrestore(&shm_lock, eflags);
-        return 0;
+        break;
     }
     spinlock_unlock_irqrestore(&shm_lock, eflags);
 
-    return E_INVAL;
+    if (!found)
+        return E_INVAL;
+
+    ret = vmm_unmap_pages(&target->vmm, target_va);
+    if (ret) {
+        log_err("%s: failed to unmap the pages\n", __func__);
+        goto failed;
+    }
+
+    ret = pmm_free_blocks(tmp.pmm, tmp.pa, tmp.size);
+    if (ret) {
+        log_err("%s: failed to free the pmm blocks\n", __func__);
+        goto failed;
+    }
+
+    eflags = spinlock_lock_irqsave(&shm_lock);
+    list_del(&tmp.node);
+    free(p_tmp);
+    spinlock_unlock_irqrestore(&shm_lock, eflags);
+    return 0;
+
+failed:
+    eflags = spinlock_lock_irqsave(&shm_lock);
+    list_add(&p_tmp->node, &inflight_shms);
+    spinlock_unlock_irqrestore(&shm_lock, eflags);
+    return ret;
 }
 
 int shm_unshare_by_pid(i32 pid)
@@ -147,16 +161,16 @@ int shm_unshare_by_pid(i32 pid)
                 return ret;
             }
 
-            ret = pmm_free_blocks(src->vmm.pmm, info->pa, info->size);
+            ret = pmm_free_blocks(info->pmm, info->pa, info->size);
             if (ret) {
                 spinlock_unlock_irqrestore(&shm_lock, eflags);
                 log_err("%s: failed to free the pmm blocks\n", __func__);
                 return ret;
             }
-        }
 
-        list_del(&info->node);
-        free(info);
+            list_del(&info->node);
+            free(info);
+        }
     }
     spinlock_unlock_irqrestore(&shm_lock, eflags);
 
