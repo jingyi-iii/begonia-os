@@ -254,20 +254,27 @@ static int vmm_unmap_region(vmm_space* space, vmm_region* region)
     return 0;
 }
 
-int vmm_create_space(page_table* table, pmm_space* pmm, vmm_space* out)
+int vmm_create_space(pmm_space* pmm, vmm_space* out)
 {
     vmm_space space = {0};
 
     if (!out || !pmm)
         return E_INVAL;
-    if ((u32)table < KERNEL_BASE_VA || !IS_4KB_ALIGN((u32)table))
-        return E_INVAL;
+
+    page_table* pt = (page_table*)malloc_aligned(sizeof(page_table), PAGE_SIZE);
+    if (!pt) {
+        log_err("%s: failed to alloc memory for page table\n", __func__);
+        return E_NOMEM;
+    }
+    memset(pt, 0, sizeof(page_table));
 
     space.region_tree = rbtree_create();
-    if (!space.region_tree)
+    if (!space.region_tree) {
+        free(pt);
         return E_NOMEM;
+    }
 
-    space.page_tbl = table;
+    space.page_tbl = pt;
     space.pmm = pmm;
     spinlock_init(&space.sp_lock);
     *out = space;

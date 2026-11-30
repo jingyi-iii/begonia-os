@@ -238,10 +238,10 @@ int pmm_alloc_blocks(pmm_space* space, u32 size, u32* out_pa)
                     space->refsmap[j] = 1;
                 }
 
-                /* pa_to_va reaches the space through the kernel high window */
-                memset(pa_to_va(pa), 0, size_bytes);
                 *out_pa = pa;
                 spinlock_unlock_irqrestore(&pmm_lock, eflags);
+                /* pa_to_va reaches the space through the kernel high window */
+                memset(pa_to_va(pa), 0, size_bytes);
                 return 0;
             }
         } else {

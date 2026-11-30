@@ -632,7 +632,6 @@ i32 proc_create(proc_priv priv, task_entry entry, void* param)
 
     int ret = 0;
     pcb* proc = 0;
-    page_table* pt = 0;
     u32 eflags = 0;
 
     if (!g_krn_vmm || !g_krn_vmm->page_tbl) {
@@ -646,32 +645,23 @@ i32 proc_create(proc_priv priv, task_entry entry, void* param)
         return E_NOMEM;
     }
 
-    pt = (page_table*)malloc_aligned(sizeof(page_table), PAGE_SIZE);
-    if (!pt) {
-        log_err("%s: failed to alloc memory for page table\n", __func__);
-        free(proc);
-        return E_NOMEM;
-    }
-
     memset(proc, 0, sizeof(pcb));
     proc->priv = priv;
     proc->state = PS_READY;
 
-    memset(pt, 0, sizeof(page_table));
-    ret = vmm_create_space(pt, g_krn_vmm->pmm, &proc->vmm);
+    ret = vmm_create_space(g_krn_vmm->pmm, &proc->vmm);
     if (ret) {
         log_err("%s: failed to create vmm for process, ret = %d\n",
                 __func__, ret);
-        free(pt);
         free(proc);
         return ret;
     }
 
-    ret = vmm_map_kernel_window(pt);
+    ret = vmm_map_kernel_window(proc->vmm.page_tbl);
     if (ret) {
         log_err("%s: failed to map kernel window for process, ret = %d\n",
                 __func__, ret);
-        free(pt);
+        vmm_destroy_space(&proc->vmm);
         free(proc);
         return ret;
     }
@@ -788,7 +778,6 @@ i32 proc_load_from_elf(const char* name)
 
     int ret = 0;
     pcb* proc = 0;
-    page_table* pt = 0;
     u32 eflags = 0;
     int cnt = mboot_module_count();
     u8* start_va = 0;
@@ -815,16 +804,6 @@ i32 proc_load_from_elf(const char* name)
     proc->priv = PROC_PRIV_USER;
     proc->state = PS_READY;
 
-
-    pt = (page_table*)malloc_aligned(sizeof(page_table), PAGE_SIZE);
-    if (!pt) {
-        log_err("%s: failed to alloc memory for page table\n", __func__);
-        free(proc);
-        return E_NOMEM;
-    }
-
-    memset(pt, 0, sizeof(page_table));
-
     list_init(&proc->node);
     list_init(&proc->children);
 
@@ -847,7 +826,7 @@ i32 proc_load_from_elf(const char* name)
         memcpy((void*)load_va, start_va, file_size);
         memset((void*)load_va + file_size, 0, align_size - file_size);
 
-        ret = vmm_create_space(pt, g_krn_vmm->pmm, &proc->vmm);
+        ret = vmm_create_space(g_krn_vmm->pmm, &proc->vmm);
         if (ret) {
             pmm_free_blocks(g_krn_vmm->pmm, load_pa, align_size);
             log_err("%s: failed to create vmm for process, ret = %d\n",
@@ -855,7 +834,7 @@ i32 proc_load_from_elf(const char* name)
             goto failed;
         }
 
-        ret = vmm_map_kernel_window(pt);
+        ret = vmm_map_kernel_window(proc->vmm.page_tbl);
         if (ret) {
             pmm_free_blocks(g_krn_vmm->pmm, load_pa, align_size);
             log_err("%s: failed to map kernel window for process, ret = %d\n",
@@ -892,8 +871,6 @@ i32 proc_load_from_elf(const char* name)
 failed:
     if (proc->vmm.page_tbl)
         vmm_destroy_space(&proc->vmm);
-    else
-        free(pt);
     free(proc);
     return ret ? ret : E_NOTFOUND;
 }

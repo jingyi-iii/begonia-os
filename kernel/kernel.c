@@ -63,20 +63,15 @@ void kmain(void)
         return;
     }
 
-    page_table* pt = malloc_aligned(sizeof(page_table), PAGE_SIZE);
-    if (!pt)
-        return;
-
-    int ret = vmm_create_space(pt, pmm, &krn_vmm);
+    int ret = vmm_create_space(pmm, &krn_vmm);
     if (ret) {
-        free(pt);
         log_err("kmain: vmm_create_space() failed, return %d\n", ret);
         return;
     }
 
-    ret = vmm_map_kernel_window(pt);
+    ret = vmm_map_kernel_window(krn_vmm.page_tbl);
     if (ret) {
-        free(pt);
+        vmm_destroy_space(&krn_vmm);
         log_err("kmain: vmm_map_kernel_window() failed, return %d\n", ret);
         return;
     }

@@ -23,7 +23,7 @@ typedef struct vmm_space {
     spinlock    sp_lock;
 } vmm_space;
 
-int   vmm_create_space        (page_table* table, pmm_space* pmm, vmm_space* out);
+int   vmm_create_space        (pmm_space* pmm, vmm_space* out);
 
 void  vmm_destroy_space       (vmm_space* space);
 void  vmm_switch_to_space     (vmm_space* space);

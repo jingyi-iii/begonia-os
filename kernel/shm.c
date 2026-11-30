@@ -111,7 +111,7 @@ int shm_unshare(i32 target_pid, u32 target_va)
     spinlock_unlock_irqrestore(&shm_lock, eflags);
 
     if (!found)
-        return E_INVAL;
+        return E_NOTFOUND;
 
     ret = vmm_unmap_pages(&target->vmm, target_va);
     if (ret) {
@@ -121,12 +121,12 @@ int shm_unshare(i32 target_pid, u32 target_va)
 
     ret = pmm_free_blocks(tmp.pmm, tmp.pa, tmp.size);
     if (ret) {
+        free(p_tmp);
         log_err("%s: failed to free the pmm blocks\n", __func__);
-        goto failed;
+        return ret;
     }
 
     eflags = spinlock_lock_irqsave(&shm_lock);
-    list_del(&tmp.node);
     free(p_tmp);
     spinlock_unlock_irqrestore(&shm_lock, eflags);
     return 0;
