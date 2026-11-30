@@ -26,6 +26,7 @@
 #define PAGE_ALIGN(x)       (((u32)(x) + PAGE_SIZE - 1) & PAGE_MASK)
 
 #define KERNEL_VMA          (0xF0000000)
+#define KERNEL_WINDOW_SIZE  (0x08000000)
 #define va_to_pa(v)         ((u32)(v) - KERNEL_VMA)
 #define pa_to_va(pa)        ((void*)((u32)(pa) + KERNEL_VMA))
 

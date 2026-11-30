@@ -12,19 +12,15 @@
  * pointer that was released or never reserved cannot pass this. */
 #define PMM_SPACE_MAGIC "PMS"
 
-/*
- * kmain() maps the first PMM_KERNEL_WINDOW_LIMIT bytes of physical memory
- * into the kernel high window, and pmm_alloc_blocks() zeroes every block
- * through pa_to_va(), so a managed space has to fit inside it.
- */
-#define PMM_KERNEL_WINDOW_LIMIT 0x08000000u
-
 static DECLARE_HEAD_NODE(spaces);
 static DECLARE_SPINLOCK(pmm_lock);
 
 static inline int space_is_live(const pmm_space* space)
 {
-    static const u8 tag[sizeof(space->magic)] = PMM_SPACE_MAGIC;
+    static const u8 tag[4] = PMM_SPACE_MAGIC;
+
+    if (!space)
+        return 0;
 
     for (u32 i = 0; i < sizeof(space->magic); i++) {
         if (space->magic[i] != tag[i])
@@ -66,9 +62,9 @@ int pmm_create_space(u32 paddr, u32 total_size, u32 block_size, pmm_space** out)
         return E_INVAL;
     }
 
-    if (!u32_range_within(paddr, total_size, 0, PMM_KERNEL_WINDOW_LIMIT)) {
+    if (!u32_range_within(paddr, total_size, 0, KERNEL_WINDOW_SIZE)) {
         log_err("%s: physical range(%p): ends outside the kernel window (limit 0x%x)\n",
-                __func__, (void*)paddr, PMM_KERNEL_WINDOW_LIMIT);
+                __func__, (void*)paddr, KERNEL_WINDOW_SIZE);
         return E_INVAL;
     }
 
@@ -344,6 +340,7 @@ int pmm_free_blocks(pmm_space* space, u32 pa, u32 size)
     u32 total_blocks = bitmap_block_count(space->pa_total_size, space->block_size);
 
     if (!u32_range_within(start_block_nr, free_blocks, 0, total_blocks)) {
+        spinlock_unlock_irqrestore(&pmm_lock, eflags);
         log_err("%s: pmm space(%p): free pa(%p) size(0x%x) out of range\n",
                 __func__, (void*)space, (void*)pa, size);
         return E_INVAL;
