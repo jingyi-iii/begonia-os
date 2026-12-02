@@ -21,6 +21,7 @@ PHDRS
 SECTIONS
 {
     . = KERNEL_LMA;
+    kernel_start = .;
 
     .multiboot : ALIGN(4) {
         KEEP(*(.multiboot))

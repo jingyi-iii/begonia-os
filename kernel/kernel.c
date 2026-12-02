@@ -18,7 +18,8 @@
 static page_table krn_pt __attribute__((aligned(PAGE_SIZE))) = {0};
 static vmm_space krn_vmm = {0};
 
-extern u8 kernel_end[];             /* linker.ld: physical end of the image */
+extern u8 kernel_start[];   /* linker.ld: physical start of the image */
+extern u8 kernel_end[];     /* linker.ld: physical end of the image */
 
 void first_task(void)
 {
@@ -42,6 +43,8 @@ void second_task(void)
 
 void kmain(void)
 {
+    int ret = 0;
+
     com_print("kernel main running!\r\n");
     pit_init(100);
 
@@ -58,12 +61,52 @@ void kmain(void)
         page_load_table(&krn_pt);
 
     pmm_space* pmm = 0;
-    if (pmm_create_space(0x03000000, 0x04000000, PAGE_SIZE, &pmm)) {
+    if (pmm_create_space(0, KERNEL_WINDOW_SIZE, PAGE_SIZE, &pmm)) {
         log_err("kmain: failed to alloc pmm space\n");
         return;
     }
 
-    int ret = vmm_create_space(pmm, &krn_vmm);
+    ret = pmm_reserve_blocks(pmm, 0, (u32)kernel_end);
+    if (ret) {
+        log_err("kmain: failed to reserve the pa for kernel, return %d\n", ret);
+        return;
+    }
+
+    /*
+     * The bootloader also placed the multiboot info block and the modules
+     * (with their command lines) in physical memory, usually right above the
+     * kernel image.  Leaving them out lets the first allocation zero the
+     * module data through the kernel window.
+     */
+    u32 mb_pa = 0;
+    u32 mb_size = 0;
+
+    ret = mboot_get_total_range(&mb_pa, &mb_size);
+    if (ret) {
+        log_err("kmain: mboot_get_total_range() failed, return %d\n", ret);
+        return;
+    }
+
+    u32 mb_end = mb_pa + mb_size;
+
+    if (mb_pa < (u32)kernel_end)
+        mb_pa = (u32)kernel_end;    /* the kernel reservation covers it */
+
+    if (mb_end > mb_pa) {
+        u32 mb_reserve = PAGE_ALIGN(mb_end - mb_pa);
+
+        ret = pmm_reserve_blocks(pmm, mb_pa, mb_reserve);
+        if (ret) {
+            log_err("kmain: failed to reserve the boot info/modules, return %d\n",
+                    ret);
+            return;
+        }
+
+        LOG("kmain: reserved boot info/modules [0x%x, 0x%x)",
+            mb_pa, mb_pa + mb_reserve);
+    }
+
+    ret = vmm_create_space(pmm, &krn_vmm);
     if (ret) {
         log_err("kmain: vmm_create_space() failed, return %d\n", ret);
         return;
@@ -96,5 +139,5 @@ void kmain(void)
 int vmm_map_kernel_window(page_table* table)
 {
     return page_map_4mb_range(table, KERNEL_VMA, 0, KERNEL_WINDOW_SIZE,
-                                PTE_KERNEL_PAGE);
+                              PTE_KERNEL_PAGE);
 }
