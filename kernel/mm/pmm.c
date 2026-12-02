@@ -62,12 +62,6 @@ int pmm_create_space(u32 paddr, u32 total_size, u32 block_size, pmm_space** out)
         return E_INVAL;
     }
 
-    if (!u32_range_within(paddr, total_size, 0, KERNEL_WINDOW_SIZE)) {
-        log_err("%s: physical range(%p): ends outside the kernel window (limit 0x%x)\n",
-                __func__, (void*)paddr, KERNEL_WINDOW_SIZE);
-        return E_INVAL;
-    }
-
     /* the same physical bytes must never be managed by two spaces */
     pmm_space* other = 0;
 
@@ -208,9 +202,10 @@ int pmm_alloc_blocks(pmm_space* space, u32 size, u32* out_pa)
                 u32 size_bytes = 0;
 
                 /*
-                 * pmm_create_space() keeps every space inside the kernel
-                 * window, so this cannot fail; still compute the range with
-                 * the checked helpers instead of open-coded arithmetic.
+                 * Compute the range with the checked helpers instead of
+                 * open-coded arithmetic; this only guards against u32
+                 * overflow.  The space must be backed by RAM that pa_to_va()
+                 * can reach, which pmm_create_space() does not verify today.
                  */
                 if (!u32_mul_checked(start_block, space->block_size, &offset) ||
                     !u32_mul_checked(alloc_blocks, space->block_size, &size_bytes) ||
@@ -257,7 +252,7 @@ int pmm_alloc_blocks(pmm_space* space, u32 size, u32* out_pa)
 
 int pmm_ref_blocks(pmm_space* space, u32 pa, u32 size)
 {
-    if (!space || size == 0)
+    if (!space || size == 0 || size % space->block_size)
         return E_INVAL;
 
     u32 eflags = spinlock_lock_irqsave(&pmm_lock);
@@ -315,7 +310,7 @@ int pmm_ref_blocks(pmm_space* space, u32 pa, u32 size)
 
 int pmm_free_blocks(pmm_space* space, u32 pa, u32 size)
 {
-    if (!space || size == 0)
+    if (!space || size == 0 || size % space->block_size)
         return E_INVAL;
 
     u32 eflags = spinlock_lock_irqsave(&pmm_lock);
@@ -348,6 +343,15 @@ int pmm_free_blocks(pmm_space* space, u32 pa, u32 size)
 
     /* pass 1: validate the whole range, so a bad block leaves no partial state */
     for (u32 i = start_block_nr; i < start_block_nr + free_blocks; i++) {
+        /* 0xFF is the reserved marker used by pmm_reserve_blocks(): those
+         * blocks have no reference count and must never be released here. */
+        if (space->refsmap[i] == 0xFF) {
+            spinlock_unlock_irqrestore(&pmm_lock, eflags);
+            log_err("%s: pmm space(%p): block %u is reserved\n",
+                    __func__, (void*)space, i);
+            return E_BUSY;
+        }
+
         if (space->refsmap[i] == 0) {
             spinlock_unlock_irqrestore(&pmm_lock, eflags);
             log_err("%s: pmm space(%p): block %u freed but not allocated\n",
@@ -365,6 +369,63 @@ int pmm_free_blocks(pmm_space* space, u32 pa, u32 size)
         if (bitmap_test(space->bitmap, i))
             bitmap_clear(space->bitmap, i);
     }
+    spinlock_unlock_irqrestore(&pmm_lock, eflags);
+
+    return 0;
+}
+
+int pmm_reserve_blocks(pmm_space* space, u32 pa, u32 size)
+{
+    if (!space || size == 0 || size % space->block_size)
+        return E_INVAL;
+
+    u32 eflags = spinlock_lock_irqsave(&pmm_lock);
+    if (!space_is_live(space)) {
+        spinlock_unlock_irqrestore(&pmm_lock, eflags);
+        log_err("%s: pmm space(%p): stale or released space\n",
+                __func__, (void*)space);
+        return E_NODEV;
+    }
+
+    if (!u32_range_contains(space->pa_start, space->pa_total_size, pa) ||
+        ((pa - space->pa_start) % space->block_size)) {
+        spinlock_unlock_irqrestore(&pmm_lock, eflags);
+        log_err("%s: pmm space(%p): reserve pa(%p) size(0x%x) outside space\n",
+                __func__, (void*)space, (void*)pa, size);
+        return E_INVAL;
+    }
+
+    u32 start_block_nr = (pa - space->pa_start) / space->block_size;
+    u32 reserve_blocks = bitmap_block_count(size, space->block_size);
+    u32 total_blocks = bitmap_block_count(space->pa_total_size, space->block_size);
+
+    if (!u32_range_within(start_block_nr, reserve_blocks, 0, total_blocks)) {
+        spinlock_unlock_irqrestore(&pmm_lock, eflags);
+        log_err("%s: pmm space(%p): reserve pa(%p) size(0x%x) out of range\n",
+                __func__, (void*)space, (void*)pa, size);
+        return E_INVAL;
+    }
+
+    /* pass 1: validate the whole range before touching any counter */
+    for (u32 i = start_block_nr; i < start_block_nr + reserve_blocks; i++) {
+        if (bitmap_test(space->bitmap, i) || space->refsmap[i] > 0) {
+            spinlock_unlock_irqrestore(&pmm_lock, eflags);
+            log_err("%s: pmm space(%p): block %u used\n",
+                    __func__, (void*)space, i);
+            return E_BUSY;
+        }
+    }
+
+    /*
+     * pass 2: mark the blocks as used and tag them 0xFF.  That value keeps
+     * them out of the reference counting; pmm_free_blocks() has to reject it
+     * so a reservation can never be released.
+     */
+    for (u32 i = start_block_nr; i < start_block_nr + reserve_blocks; i++) {
+        bitmap_set(space->bitmap, i);
+        space->refsmap[i] = 0xFF;
+    }
+
     spinlock_unlock_irqrestore(&pmm_lock, eflags);
 
     return 0;

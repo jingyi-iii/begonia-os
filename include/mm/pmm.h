@@ -34,12 +34,14 @@ int pmm_destroy_space(pmm_space* space);
  */
 
 // allocate a physical memory range of the given size from the PMM
-int pmm_alloc_blocks (pmm_space* space, u32 size, u32* out_pa);
+int pmm_alloc_blocks    (pmm_space* space, u32 size, u32* out_pa);
 
 // take one more reference on an already allocated physical range
-int pmm_ref_blocks   (pmm_space* space, u32 pa, u32 size);
+int pmm_ref_blocks      (pmm_space* space, u32 pa, u32 size);
 
 // drop one reference from a physical range and free blocks that reach zero
-int pmm_free_blocks  (pmm_space* space, u32 pa, u32 size);
+int pmm_free_blocks     (pmm_space* space, u32 pa, u32 size);
+
+int pmm_reserve_blocks  (pmm_space* space, u32 pa, u32 size);
 
 #endif /* PMM_H */
