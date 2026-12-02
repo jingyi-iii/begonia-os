@@ -46,6 +46,7 @@
 #define MBI_PA_LIMIT    (0x8000000u)
 
 static volatile u32* mbi = 0;
+static u32 mbi_phys = 0;        /* physical address of the info block */
 
 int mboot_init(u32 mbi_pa)
 {
@@ -53,6 +54,7 @@ int mboot_init(u32 mbi_pa)
         return E_INVAL;
 
     mbi = (volatile u32*)pa_to_va(mbi_pa);
+    mbi_phys = mbi_pa;
 
     return 0;
 }
@@ -117,6 +119,89 @@ const char* mboot_module_name(int i)
         return 0;
 
     return (const char*)pa_to_va(str_pa);
+}
+
+static u32 mboot_str_length(const char* s)
+{
+    u32 n = 0;
+
+    while (s && s[n])
+        n++;
+
+    return n;
+}
+
+int mboot_get_total_range(u32* out_pa, u32* out_size)
+{
+    u32 lo = 0;
+    u32 hi = 0;
+    u32 count = 0;
+    u32 mods_pa = 0;
+
+    if (!out_pa || !out_size)
+        return E_INVAL;
+    if (!mbi || !mbi_phys)
+        return E_INVAL;
+
+    /* the info block itself: keep the whole page it starts in */
+    lo = mbi_phys & ~(PAGE_SIZE - 1u);
+    hi = lo + PAGE_SIZE;
+
+    if (mbi[MBI_FLAGS] & MULTIBOOT_FLAG_MODS) {
+        count   = mbi[MBI_MODS_COUNT];
+        mods_pa = mbi[MBI_MODS_ADDR];
+
+        if (mods_pa && mods_pa < MBI_PA_LIMIT && count) {
+            u32 mods_lo = mods_pa & ~(PAGE_SIZE - 1u);
+            u32 mods_hi = mods_pa + count * 4u * sizeof(u32);
+
+            if (mods_hi > MBI_PA_LIMIT)
+                return E_INVAL;
+
+            if (mods_lo < lo)
+                lo = mods_lo;
+            if (mods_hi > hi)
+                hi = mods_hi;
+        }
+
+        for (u32 i = 0; i < count; i++) {
+            u8* start = 0;
+            u8* end = 0;
+            const char* name = 0;
+            u32 start_pa = 0;
+            u32 end_pa = 0;
+
+            if (mboot_module_get((int)i, &start, &end))
+                continue;
+
+            start_pa = va_to_pa(start);
+            end_pa   = va_to_pa(end);
+            if (start_pa < lo)
+                lo = start_pa;
+            if (end_pa > hi)
+                hi = end_pa;
+
+            /* the command line string usually sits right after the image */
+            name = mboot_module_name((int)i);
+            if (name) {
+                u32 name_pa  = va_to_pa(name);
+                u32 name_end = name_pa + mboot_str_length(name) + 1;
+
+                if (name_pa < lo)
+                    lo = name_pa;
+                if (name_end > hi)
+                    hi = name_end;
+            }
+        }
+    }
+
+    lo &= PAGE_MASK;
+    hi  = PAGE_ALIGN(hi);
+
+    *out_pa   = lo;
+    *out_size = hi - lo;
+
+    return 0;
 }
 
 int module_name_matches(const char* module, const char* name)

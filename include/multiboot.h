@@ -38,4 +38,16 @@ const char* mboot_module_name(int i);
 
 int module_name_matches(const char* module, const char* name);
 
+/*
+ * mboot_get_total_range - physical span the bootloader occupied.
+ *
+ * Covers the multiboot info block, the module array and every module image
+ * together with its command-line string.  The range is page aligned and may
+ * contain gaps between those objects; the kernel image is not included.
+ * Callers use it to keep those pages out of the physical allocator.
+ *
+ * Returns 0 and fills @out_pa/@out_size, or a negative errno.
+ */
+int mboot_get_total_range(u32* out_pa, u32* out_size);
+
 #endif
