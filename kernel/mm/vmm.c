@@ -287,16 +287,18 @@ int vmm_create_space(pmm_space* pmm, vmm_space* out)
  * process only after its threads are gone (children empty) and after the
  * scheduler switched away from it.
  */
-void vmm_destroy_space(vmm_space* space)
+int vmm_destroy_space(vmm_space* space)
 {
+    int ret = 0;
+
     if (!space || !space->page_tbl)
-        return;
+        return E_INVAL;
 
     page_table* page_tbl = space->page_tbl;
     if (page_get_table() == (u32)page_tbl) {
         log_err("%s: page table(%p): refusing to destroy the active space\n",
                 __func__, (void*)page_tbl);
-        return;
+        return E_INVAL;
     }
 
     u32 unmap_errors = 0;
@@ -306,7 +308,8 @@ void vmm_destroy_space(vmm_space* space)
         rbtree_for_each_safe(pos, n, space->region_tree) {
             vmm_region* r = rb_entry(pos, vmm_region, node);
             for (u32 i = 0; i < r->size / PAGE_SIZE; i++) {
-                if (page_unmap_4kb(space->page_tbl, r->va_start + i * PAGE_SIZE))
+                ret = page_unmap_4kb(space->page_tbl, r->va_start + i * PAGE_SIZE);
+                if (ret && ret != E_NOTFOUND)
                     unmap_errors++;
             }
             rbtree_delete(space->region_tree, pos);
@@ -318,7 +321,7 @@ void vmm_destroy_space(vmm_space* space)
         space->region_tree = 0;
     }
 
-    int ret = page_destroy_table(page_tbl);
+    ret = page_destroy_table(page_tbl);
     free(space->page_tbl);
     space->page_tbl = 0;
     spinlock_unlock_irqrestore(&space->sp_lock, eflags);
@@ -332,6 +335,8 @@ void vmm_destroy_space(vmm_space* space)
     if (ret)
         log_err("%s: page table(%p): destroy failed (err %d)\n",
                 __func__, (void*)page_tbl, ret);
+
+    return ret;
 }
 
 void vmm_switch_to_space(vmm_space* space)

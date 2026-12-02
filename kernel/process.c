@@ -162,9 +162,10 @@ static inline void proc_release_zombies(void)
             continue;
 
         if (list_empty(&proc->children)) {
-            list_del(&proc->node);
-            vmm_destroy_space(&proc->vmm);
-            free(proc);
+            if (!vmm_destroy_space(&proc->vmm)) {
+                list_del(&proc->node);
+                free(proc);
+            }
         }
     }
 
@@ -661,8 +662,8 @@ i32 proc_create(proc_priv priv, task_entry entry, void* param)
     if (ret) {
         log_err("%s: failed to map kernel window for process, ret = %d\n",
                 __func__, ret);
-        vmm_destroy_space(&proc->vmm);
-        free(proc);
+        if (!vmm_destroy_space(&proc->vmm))
+            free(proc);
         return ret;
     }
 
@@ -682,9 +683,8 @@ i32 proc_create(proc_priv priv, task_entry entry, void* param)
         list_del(&proc->node);
         spinlock_unlock_irqrestore(&schedule_lock, eflags);
 
-        if (proc && proc->vmm.page_tbl)
-            vmm_destroy_space(&proc->vmm);
-        free(proc);
+        if (!vmm_destroy_space(&proc->vmm))
+            free(proc);
         return ret;
     }
 
@@ -869,9 +869,10 @@ i32 proc_load_from_elf(const char* name)
     }
 
 failed:
-    if (proc->vmm.page_tbl)
-        vmm_destroy_space(&proc->vmm);
-    free(proc);
+    if (proc->vmm.page_tbl) {
+        if (!vmm_destroy_space(&proc->vmm))
+            free(proc);
+    }
     return ret ? ret : E_NOTFOUND;
 }
 
@@ -918,9 +919,10 @@ void proc_exit(i32 pid)
 
     // no children
     if (list_empty(&proc->children)) {
-        list_del(&proc->node);
-        vmm_destroy_space(&proc->vmm);
-        free(proc);
+        if (!vmm_destroy_space(&proc->vmm)) {
+            list_del(&proc->node);
+            free(proc);
+        }
         spinlock_unlock_irqrestore(&schedule_lock, eflags);
         return;
     }

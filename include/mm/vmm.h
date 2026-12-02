@@ -13,7 +13,6 @@ typedef struct vmm_region {
     u32         pa_start;
     u32         size;
     u32         page_flags;
-    u32         region_flags;
 } vmm_region;
 
 typedef struct vmm_space {
@@ -25,7 +24,7 @@ typedef struct vmm_space {
 
 int   vmm_create_space        (pmm_space* pmm, vmm_space* out);
 
-void  vmm_destroy_space       (vmm_space* space);
+int   vmm_destroy_space       (vmm_space* space);
 void  vmm_switch_to_space     (vmm_space* space);
 
 void* vmm_alloc_and_map_pages (vmm_space* space, u32 page_cnt, u32 page_flags);
