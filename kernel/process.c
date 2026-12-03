@@ -8,6 +8,7 @@
 #include "elf.h"
 #include "range.h"
 #include "multiboot.h"
+#include "portal.h"
 
 typedef enum {
     THREAD_CTRL_CREATE = 0,
@@ -103,7 +104,7 @@ static tcb* thread_get_next_runnable(tcb* current)
     return found;
 }
 
-pcb* proc_get_by_pid(i32 pid)
+pcb* process_get_by_pid(i32 pid)
 {
     u32 eflags = spinlock_lock_irqsave(&schedule_lock);
 
@@ -137,7 +138,7 @@ static inline void thread_release_zombies(void)
 
             /*
              * A process lives as long as it has a thread: when the last one
-             * goes away, mark the pcb so proc_release_zombies() right after
+             * goes away, mark the pcb so process_release_zombies() right after
              * this call can free it together with its address space.
              */
             if (parent && parent->state != PS_ZOMBIE &&
@@ -152,7 +153,7 @@ static inline void thread_release_zombies(void)
     spinlock_unlock_irqrestore(&schedule_lock, eflags);
 }
 
-static inline void proc_release_zombies(void)
+static inline void process_release_zombies(void)
 {
     u32 eflags = spinlock_lock_irqsave(&schedule_lock);
 
@@ -161,15 +162,23 @@ static inline void proc_release_zombies(void)
         if (proc->state != PS_ZOMBIE)
             continue;
 
-        if (list_empty(&proc->children)) {
-            if (!vmm_destroy_space(&proc->vmm)) {
-                list_del(&proc->node);
-                free(proc);
-            }
+        if (!list_empty(&proc->children)) {
+            log_warn("%s: process %d has children, cannot free\n",
+                     __func__, proc->pid);
+            continue;
         }
+
+        list_del(&proc->node);
+        spinlock_unlock_irqrestore(&schedule_lock, eflags);
+
+        if (!portal_destroy(proc->portal_id) &&
+            !vmm_destroy_space(&proc->vmm))
+            free(proc);
+
+        eflags = spinlock_lock_irqsave(&schedule_lock);
     }
 
-    spinlock_unlock_irqrestore(&schedule_lock, eflags);
+    spinlock_unlock_irqrestore(&schedule_lock, eflags);   
 }
 
 static int thread_switch(thread_state from_state, tcb* to)
@@ -192,7 +201,7 @@ static int thread_switch(thread_state from_state, tcb* to)
     vmm_switch_to_space(&to->parent->vmm);
     task_switch(g_task_ctx, &to->ctx);
     thread_release_zombies();
-    proc_release_zombies();
+    process_release_zombies();
 
     return 0;
 }
@@ -314,7 +323,7 @@ void thread_exit(i32 tid)
 
         /*
             * A process lives as long as it has a thread: when the last one
-            * goes away, mark the pcb so proc_release_zombies() right after
+            * goes away, mark the pcb so process_release_zombies() right after
             * this call can free it together with its address space.
             */
         if (parent && parent->state != PS_ZOMBIE &&
@@ -619,7 +628,7 @@ tcb* thread_get_by_tid(i32 tid)
     return 0;
 }
 
-i32 proc_create(proc_priv priv, task_entry entry, void* param)
+i32 process_create(proc_priv priv, task_entry entry, void* param)
 {
     if (!may_run_directly()) {
         proc_thread_ctrl config = {0};
@@ -667,6 +676,15 @@ i32 proc_create(proc_priv priv, task_entry entry, void* param)
         return ret;
     }
 
+    ret = portal_init(&proc->vmm, &proc->portal_id);
+    if (ret) {
+        log_err("%s: failed to init portal for process, ret = %d\n",
+                __func__, ret);
+        if (!vmm_destroy_space(&proc->vmm))
+            free(proc);
+        return ret;
+    }
+
     list_init(&proc->node);
     list_init(&proc->children);
 
@@ -683,8 +701,10 @@ i32 proc_create(proc_priv priv, task_entry entry, void* param)
         list_del(&proc->node);
         spinlock_unlock_irqrestore(&schedule_lock, eflags);
 
+        portal_destroy(proc->portal_id);
         if (!vmm_destroy_space(&proc->vmm))
             free(proc);
+
         return ret;
     }
 
@@ -766,7 +786,7 @@ fail:
     return ret;
 }
 
-i32 proc_load_from_elf(const char* name)
+i32 process_load_from_elf(const char* name)
 {
     if (!may_run_directly()) {
         proc_thread_ctrl config = {0};
@@ -842,6 +862,13 @@ i32 proc_load_from_elf(const char* name)
             goto failed;
         }
 
+        ret = portal_init(&proc->vmm, &proc->portal_id);
+        if (ret) {
+            log_err("%s: failed to init portal for process, ret = %d\n",
+                    __func__, ret);
+            goto failed;
+        }
+
         ret = elf_load_image(&proc->vmm, (void*)load_va, align_size, &entry);
         if (ret) {
             pmm_free_blocks(g_krn_vmm->pmm, load_pa, align_size);
@@ -869,6 +896,9 @@ i32 proc_load_from_elf(const char* name)
     }
 
 failed:
+    if (proc->portal_id)
+        portal_destroy(proc->portal_id);
+
     if (proc->vmm.page_tbl) {
         if (!vmm_destroy_space(&proc->vmm))
             free(proc);
@@ -876,7 +906,7 @@ failed:
     return ret ? ret : E_NOTFOUND;
 }
 
-void proc_exit(i32 pid)
+void process_exit(i32 pid)
 {
     if (!may_run_directly()) {
         proc_thread_ctrl config = {0};
@@ -892,7 +922,7 @@ void proc_exit(i32 pid)
     u32 eflags = 0;
     u8 self_in_del_list = 0;
 
-    proc = proc_get_by_pid(pid);
+    proc = process_get_by_pid(pid);
     if (!proc)
         return;
 
@@ -919,11 +949,13 @@ void proc_exit(i32 pid)
 
     // no children
     if (list_empty(&proc->children)) {
-        if (!vmm_destroy_space(&proc->vmm)) {
-            list_del(&proc->node);
-            free(proc);
-        }
+        list_del(&proc->node);
         spinlock_unlock_irqrestore(&schedule_lock, eflags);
+
+        if (!portal_destroy(proc->portal_id) &&
+            !vmm_destroy_space(&proc->vmm))
+            free(proc);
+
         return;
     }
 
@@ -935,7 +967,7 @@ void proc_exit(i32 pid)
     cpu_halt();
 }
 
-void proc_block(i32 pid)
+void process_block(i32 pid)
 {
     if (!may_run_directly()) {
         proc_thread_ctrl config = {0};
@@ -950,7 +982,7 @@ void proc_block(i32 pid)
     pcb* proc = 0;
     u8 need_schedule = 0;
 
-    proc = proc_get_by_pid(pid);
+    proc = process_get_by_pid(pid);
     if (!proc) {
         log_warn("%s: no such process\n", __func__);
         return;
@@ -977,7 +1009,7 @@ void proc_block(i32 pid)
     }
 }
 
-void proc_unblock(i32 pid)
+void process_unblock(i32 pid)
 {
     if (!may_run_directly()) {
         proc_thread_ctrl config = {0};
@@ -991,7 +1023,7 @@ void proc_unblock(i32 pid)
     u32 eflags = 0;
     pcb* proc = 0;
 
-    proc = proc_get_by_pid(pid);
+    proc = process_get_by_pid(pid);
     if (!proc) {
         log_warn("%s: no such process\n", __func__);
         return;
@@ -1013,7 +1045,7 @@ void proc_unblock(i32 pid)
     spinlock_unlock_irqrestore(&schedule_lock, eflags);
 }
 
-static void proc_timer_handler(void* context)
+static void process_timer_handler(void* context)
 {
     (void)context;
 
@@ -1028,7 +1060,7 @@ static void proc_timer_handler(void* context)
     thread_yield();
 }
 
-static int proc_syscall_exec(void* data)
+static int process_syscall_exec(void* data)
 {
     proc_thread_ctrl* cfg = (proc_thread_ctrl*)data;
     if (!cfg)
@@ -1072,17 +1104,17 @@ static int proc_syscall_exec(void* data)
             thread_wake_all((wait_queue*)cfg->param);
             return 0;
         case PROC_CTRL_CREATE:
-            return proc_create((proc_priv)cfg->priv, cfg->entry, cfg->param);
+            return process_create((proc_priv)cfg->priv, cfg->entry, cfg->param);
         case PROC_CTRL_LOAD_FROM_ELF:
-            return proc_load_from_elf(cfg->param);
+            return process_load_from_elf(cfg->param);
         case PROC_CTRL_EXIT:
-            proc_exit(cfg->pid);
+            process_exit(cfg->pid);
             return 0;
         case PROC_CTRL_BLOCK:
-            proc_block(cfg->pid);
+            process_block(cfg->pid);
             return 0;
         case PROC_CTRL_UNBLOCK:
-            proc_unblock(cfg->pid);
+            process_unblock(cfg->pid);
             return 0;
         default:
             log_err("%s: unknown command %d\n", __func__, cfg->cmd);
@@ -1095,10 +1127,12 @@ void process_env_init(vmm_space* vmm)
     g_krn_vmm = vmm;
 
     tss_init();
-    irq_request(&g_proc_timer_irq, "proc_timer", 0, 0, proc_timer_handler, 0);
+    irq_request(&g_proc_timer_irq, "proc_timer", 0, 0, process_timer_handler, 0);
     if (g_proc_timer_irq)
         irq_unmask(g_proc_timer_irq);
 
-    syscall_register(SYSCALL_CTRL_ID_PROC, proc_syscall_exec,
+    syscall_register(SYSCALL_CTRL_ID_PROC, process_syscall_exec,
                      sizeof(proc_thread_ctrl));
+
+    portal_env_init();
 }

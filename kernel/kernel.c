@@ -121,11 +121,11 @@ void kmain(void)
 
     process_env_init(&krn_vmm);
     mailbox_syscall_init();
-    proc_create(PROC_PRIV_KERNEL, second_task, 0);
-    proc_create(PROC_PRIV_KERNEL, first_task, 0);
+    process_create(PROC_PRIV_KERNEL, second_task, 0);
+    process_create(PROC_PRIV_KERNEL, first_task, 0);
 
     /* Test the module list path: hello.elf is also shipped as a GRUB module. */
-    i32 hello_module = proc_load_from_elf("hello.elf");
+    i32 hello_module = process_load_from_elf("hello.elf");
     LOG("hello.elf: pid %d", hello_module);
 
     thread_start();

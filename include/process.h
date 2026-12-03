@@ -8,8 +8,6 @@
 #include "typedefs.h"
 #include "mm/vmm.h"
 
-#define SYSCALL_CTRL_ID_PROC    (0)
-
 typedef enum {
     THREAD_PRIV_KERNEL = 0,
     THREAD_PRIV_USER   = 1,
@@ -41,6 +39,7 @@ typedef struct {
     proc_state      state;
     void*           param;
     vmm_space       vmm;
+    u32             portal_id;
 
     list_node       node;
     list_node       children;
@@ -67,29 +66,29 @@ typedef struct {
     wait_queue*     waiting_on;
 } tcb;
 
-void    thread_start        (void);
-i32     thread_create       (task_priv priv, task_entry entry,
-                             void* param, pcb* parent);
-void    thread_exit         (i32 tid);
-void    thread_yield        (void);
-void    thread_block        (i32 tid);
-void    thread_unblock      (i32 tid);
-tcb*    thread_get_current  (void);
-tcb*    thread_get_by_tid   (i32 tid);
+void    thread_start          (void);
+i32     thread_create         (task_priv priv, task_entry entry,
+                               void* param, pcb* parent);
+void    thread_exit           (i32 tid);
+void    thread_yield          (void);
+void    thread_block          (i32 tid);
+void    thread_unblock        (i32 tid);
+tcb*    thread_get_current    (void);
+tcb*    thread_get_by_tid     (i32 tid);
 
-i32     thread_prepare_wait (wait_queue* wq);
-i32     thread_wait         (void);
-i32     thread_has_waiters  (wait_queue* wq);
-void    thread_wake_one     (wait_queue* wq);
-void    thread_wake_by_tid  (wait_queue* wq, i32 tid);
-void    thread_wake_all     (wait_queue* wq);
+i32     thread_prepare_wait   (wait_queue* wq);
+i32     thread_wait           (void);
+i32     thread_has_waiters    (wait_queue* wq);
+void    thread_wake_one       (wait_queue* wq);
+void    thread_wake_by_tid    (wait_queue* wq, i32 tid);
+void    thread_wake_all       (wait_queue* wq);
 
-i32     proc_create         (proc_priv priv, task_entry entry, void* param);
-i32     proc_load_from_elf  (const char* name);
-void    proc_exit           (i32 pid);
-void    proc_block          (i32 pid);
-void    proc_unblock        (i32 pid);
-pcb*    proc_get_by_pid     (i32 pid);
+i32     process_create        (proc_priv priv, task_entry entry, void* param);
+i32     process_load_from_elf (const char* name);
+void    process_exit          (i32 pid);
+void    process_block         (i32 pid);
+void    process_unblock       (i32 pid);
+pcb*    process_get_by_pid    (i32 pid);
 
-void    process_env_init    (vmm_space* vmm);
+void    process_env_init      (vmm_space* vmm);
 #endif

@@ -39,7 +39,7 @@ OBJ     := $(BUILD)/boot.o $(BUILD)/cpu.o $(BUILD)/gdt.o $(BUILD)/com.o $(BUILD)
            $(BUILD)/task.o $(BUILD)/task_asm.o $(BUILD)/page.o \
            $(BUILD)/string.o $(BUILD)/spinlock.o $(BUILD)/heap.o \
            $(BUILD)/process.o $(BUILD)/shm.o $(BUILD)/irq.o $(BUILD)/syscall.o $(BUILD)/log.o $(BUILD)/rbtree.o $(BUILD)/semaphore.o $(BUILD)/mailbox.o \
-           $(BUILD)/pmm.o $(BUILD)/vmm.o $(BUILD)/elf.o $(BUILD)/multiboot.o $(BUILD)/kernel.o
+           $(BUILD)/portal.o $(BUILD)/pmm.o $(BUILD)/vmm.o $(BUILD)/elf.o $(BUILD)/multiboot.o $(BUILD)/kernel.o
 ELF     := $(BUILD)/boot.elf
 ISO     := $(BUILD)/boot.iso
 ISODIR  := $(BUILD)/iso
@@ -172,6 +172,15 @@ $(BUILD)/mailbox.o: $(KERNEL_DIR)/mailbox.c $(INC_DIR)/mailbox.h \
                     $(INC_DIR)/syscall.h $(INC_DIR)/list.h \
                     $(INC_DIR)/spinlock.h $(INC_DIR)/process.h \
                     $(INC_DIR)/typedefs.h | $(BUILD)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# portal.c: synchronous request/reply portals over shared memory.
+$(BUILD)/portal.o: $(KERNEL_DIR)/portal.c $(INC_DIR)/portal.h \
+                   $(INC_DIR)/shm.h $(INC_DIR)/semaphore.h \
+                   $(INC_DIR)/list.h $(INC_DIR)/spinlock.h \
+                   $(INC_DIR)/syscall.h $(INC_DIR)/heap.h \
+                   $(INC_DIR)/string.h $(INC_DIR)/errno.h \
+                   $(INC_DIR)/typedefs.h | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # pmm.c: the 4KB bitmap physical page allocator (kernel/mm).

@@ -10,7 +10,6 @@
                                            * MUST equal USER_MAIL_ANY_TID
                                            * (user/userlib.h) */
 #define MAX_SUBSCRIPTION_COUNT  (16)
-#define SYSCALL_CTRL_ID_MAILBOX (1)
 
 typedef struct mail {
     u32 magic;
