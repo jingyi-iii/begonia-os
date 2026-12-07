@@ -39,7 +39,7 @@ typedef struct {
     proc_state      state;
     void*           param;
     vmm_space       vmm;
-    u32             portal_id;
+    i32             portal_id;
 
     list_node       node;
     list_node       children;

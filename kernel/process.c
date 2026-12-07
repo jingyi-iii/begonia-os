@@ -155,30 +155,38 @@ static inline void thread_release_zombies(void)
 
 static inline void process_release_zombies(void)
 {
-    u32 eflags = spinlock_lock_irqsave(&schedule_lock);
+    for (;;) {
+        pcb* proc = 0;
+        u32 eflags = spinlock_lock_irqsave(&schedule_lock);
 
-    list_for_each_safe(node, next, &processes) {
-        pcb* proc = list_entry(node, pcb, node);
-        if (proc->state != PS_ZOMBIE)
-            continue;
-
-        if (!list_empty(&proc->children)) {
-            log_warn("%s: process %d has children, cannot free\n",
-                     __func__, proc->pid);
-            continue;
+        list_for_each(node, &processes) {
+            pcb* p = list_entry(node, pcb, node);
+            if (p->state == PS_ZOMBIE && list_empty(&p->children)) {
+                proc = p;
+                break;
+            }
         }
 
-        list_del(&proc->node);
+        if (!proc) {
+            spinlock_unlock_irqrestore(&schedule_lock, eflags);
+            return;
+        }
+
         spinlock_unlock_irqrestore(&schedule_lock, eflags);
 
-        if (!portal_destroy(proc->portal_id) &&
-            !vmm_destroy_space(&proc->vmm))
-            free(proc);
+        int ret = portal_destroy(proc->portal_id);
+        if (ret && ret != E_NOTFOUND)
+            return;             /* keep pcb in the list and retry later */
+        proc->portal_id = 0;
+
+        if (vmm_destroy_space(&proc->vmm))
+            return;             /* keep pcb in the list and retry later */
 
         eflags = spinlock_lock_irqsave(&schedule_lock);
+        list_del(&proc->node);
+        spinlock_unlock_irqrestore(&schedule_lock, eflags);
+        free(proc);
     }
-
-    spinlock_unlock_irqrestore(&schedule_lock, eflags);   
 }
 
 static int thread_switch(thread_state from_state, tcb* to)
@@ -676,7 +684,7 @@ i32 process_create(proc_priv priv, task_entry entry, void* param)
         return ret;
     }
 
-    ret = portal_init(&proc->vmm, &proc->portal_id);
+    ret = portal_init(&proc->portal_id);
     if (ret) {
         log_err("%s: failed to init portal for process, ret = %d\n",
                 __func__, ret);
@@ -862,7 +870,7 @@ i32 process_load_from_elf(const char* name)
             goto failed;
         }
 
-        ret = portal_init(&proc->vmm, &proc->portal_id);
+        ret = portal_init(&proc->portal_id);
         if (ret) {
             log_err("%s: failed to init portal for process, ret = %d\n",
                     __func__, ret);
@@ -947,15 +955,11 @@ void process_exit(i32 pid)
         free(thread);
     }
 
-    // no children
+    // no children: leave it in the zombie list, process_release_zombies()
+    // will destroy the portal/vmm outside schedule_lock and retry on error.
     if (list_empty(&proc->children)) {
-        list_del(&proc->node);
+        proc->state = PS_ZOMBIE;
         spinlock_unlock_irqrestore(&schedule_lock, eflags);
-
-        if (!portal_destroy(proc->portal_id) &&
-            !vmm_destroy_space(&proc->vmm))
-            free(proc);
-
         return;
     }
 
