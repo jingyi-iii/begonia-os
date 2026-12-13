@@ -25,5 +25,6 @@ int syscall_dispatch(u32 id, void* arg, u32 size);
 #define SYSCALL_CTRL_ID_PROC    (0)
 #define SYSCALL_CTRL_ID_MAILBOX (1)
 #define SYSCALL_CTRL_ID_PORTAL  (2)
+#define SYSCALL_CTRL_ID_IO      (3)
 
 #endif

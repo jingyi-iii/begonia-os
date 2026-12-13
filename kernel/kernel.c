@@ -5,6 +5,7 @@
 #include "pic.h"
 #include "syscall.h"
 #include "mailbox.h"
+#include "io.h"
 #include "mm/vmm.h"
 #include "mm/pmm.h"
 #include "log.h"
@@ -121,6 +122,7 @@ void kmain(void)
 
     process_env_init(&krn_vmm);
     mailbox_syscall_init();
+    io_syscall_init();
     process_create(PROC_PRIV_KERNEL, second_task, 0);
     process_create(PROC_PRIV_KERNEL, first_task, 0);
 

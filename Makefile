@@ -38,7 +38,7 @@ OBJ     := $(BUILD)/boot.o $(BUILD)/cpu.o $(BUILD)/gdt.o $(BUILD)/com.o $(BUILD)
            $(BUILD)/interrupt.o $(BUILD)/interrupt_asm.o \
            $(BUILD)/task.o $(BUILD)/task_asm.o $(BUILD)/page.o \
            $(BUILD)/string.o $(BUILD)/spinlock.o $(BUILD)/heap.o \
-           $(BUILD)/process.o $(BUILD)/shm.o $(BUILD)/irq.o $(BUILD)/syscall.o $(BUILD)/log.o $(BUILD)/rbtree.o $(BUILD)/semaphore.o $(BUILD)/mailbox.o \
+           $(BUILD)/process.o $(BUILD)/shm.o $(BUILD)/irq.o $(BUILD)/syscall.o $(BUILD)/log.o $(BUILD)/rbtree.o $(BUILD)/semaphore.o $(BUILD)/mailbox.o $(BUILD)/io.o \
            $(BUILD)/portal.o $(BUILD)/pmm.o $(BUILD)/vmm.o $(BUILD)/elf.o $(BUILD)/multiboot.o $(BUILD)/kernel.o
 ELF     := $(BUILD)/boot.elf
 ISO     := $(BUILD)/boot.iso
@@ -60,12 +60,12 @@ $(BUILD)/gdt.o: $(ARCH_DIR)/i686/gdt.c $(INC_DIR)/typedefs.h | $(BUILD)
 
 # com.c: the COM1 console; the 16550 and port I/O are PC hardware.
 $(BUILD)/com.o: $(ARCH_DIR)/i686/com.c $(ARCH_DIR)/i686/com.h \
-                $(ARCH_DIR)/i686/io.h $(INC_DIR)/typedefs.h | $(BUILD)
+                $(ARCH_DIR)/i686/port.h $(INC_DIR)/typedefs.h | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # pic.c: the 8259 pair and the PIT.
 $(BUILD)/pic.o: $(ARCH_DIR)/i686/pic.c $(ARCH_DIR)/i686/pic.h \
-                $(ARCH_DIR)/i686/io.h $(INC_DIR)/typedefs.h | $(BUILD)
+                $(ARCH_DIR)/i686/port.h $(INC_DIR)/typedefs.h | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # interrupt.c is the IDT, interrupt.S the ISR entry points.  The assembly
@@ -172,6 +172,13 @@ $(BUILD)/mailbox.o: $(KERNEL_DIR)/mailbox.c $(INC_DIR)/mailbox.h \
                     $(INC_DIR)/syscall.h $(INC_DIR)/list.h \
                     $(INC_DIR)/spinlock.h $(INC_DIR)/process.h \
                     $(INC_DIR)/typedefs.h | $(BUILD)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# io.c: the port I/O syscall gate.
+$(BUILD)/io.o: $(KERNEL_DIR)/io.c $(INC_DIR)/io.h $(ARCH_DIR)/i686/port.h \
+               $(ARCH_DIR)/i686/cpu.h $(ARCH_DIR)/i686/interrupt.h \
+               $(INC_DIR)/syscall.h $(INC_DIR)/errno.h \
+               $(INC_DIR)/typedefs.h | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # portal.c: synchronous request/reply portals over shared memory.
